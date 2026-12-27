@@ -114,6 +114,14 @@ class ScreenshotTest {
         compose.onRoot().captureRoboImage("../docs/screenshots/home_tip.png")
     }
 
+    /** Very narrow screen and the largest font: the countdown must stay on one line. */
+    @Test
+    @Config(qualifiers = "ar-rEG-ldrtl-w280dp-h700dp-xxhdpi", fontScale = 2f)
+    fun homeArabicLargeFont() {
+        home(dark = false, arabicState().copy(remaining = Duration.ofSeconds(9 * 3600 + 38 * 60 + 57)))
+        compose.onRoot().captureRoboImage("../docs/screenshots/home_ar_large_font.png")
+    }
+
     @Test
     fun welcomeDark() {
         compose.setContent { AzanTheme(darkTheme = true) { WelcomeScreen(settings.copy(latitude = null, longitude = null), {}) } }

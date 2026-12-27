@@ -40,12 +40,16 @@ class CitySearch(private val cities: List<City>) {
         listOf(c.name, c.asciiName, c.arabicName).filter { it.isNotBlank() }.map(::normalize).distinct()
     }
 
-    /** Best matches first: exact, then prefix, then word prefix, then substring; larger cities first within each. */
-    fun search(query: String, limit: Int = 30): List<City> {
+    /**
+     * Best matches first: exact, then prefix, then word prefix, then substring; larger cities first within each.
+     * [checkActive] is called regularly and may throw to abandon a search that is no longer wanted.
+     */
+    fun search(query: String, limit: Int = 30, checkActive: () -> Unit = {}): List<City> {
         val q = normalize(query)
         if (q.isEmpty()) return emptyList()
         val ranked = ArrayList<Pair<Int, Int>>()
         for (i in cities.indices) {
+            if (i % 1024 == 0) checkActive()
             val rank = keys[i].minOf { rank(it, q) }
             if (rank < NO_MATCH) ranked += rank to i
         }
@@ -62,13 +66,26 @@ class CitySearch(private val cities: List<City>) {
     private fun rank(key: String, q: String): Int = when {
         key == q -> 0
         key.startsWith(q) -> 1
-        key.split(' ', '-').any { it.startsWith(q) } -> 2
-        key.contains(q) -> 3
-        else -> NO_MATCH
+        else -> rankInside(key, q)
+    }
+
+    private fun rankInside(key: String, q: String): Int {
+        var at = key.indexOf(q)
+        if (at < 0) return NO_MATCH
+        while (at >= 0) {
+            if (at > 0 && (key[at - 1] == ' ' || key[at - 1] == '-')) return 2
+            at = key.indexOf(q, at + 1)
+        }
+        return 3
     }
 
     companion object {
         private const val NO_MATCH = 99
+
+        // Compiled once: normalize runs on every name in the list, and compiling is slow on Android.
+        private val MARKS = Regex("\\p{Mn}+")
+        private val SPACES = Regex("\\s+")
+        private val ARTICLE = Regex("^((al|el)[ -]|ال)(?=\\S{3,})")
 
         fun distanceKm(lat1: Double, lng1: Double, lat2: Double, lng2: Double): Double {
             val dLat = Math.toRadians(lat2 - lat1)
@@ -96,8 +113,9 @@ class CitySearch(private val cities: List<City>) {
 
         /** Lowercase, no Latin accents, no Arabic diacritics, and unified Arabic letter variants. */
         fun normalize(s: String): String {
-            val stripped = Normalizer.normalize(s.trim().lowercase(Locale.ROOT), Normalizer.Form.NFD)
-                .replace(Regex("\\p{Mn}+"), "") // accents and Arabic harakat
+            val lower = s.trim().lowercase(Locale.ROOT)
+            // Plain ASCII has no accents or Arabic harakat to remove.
+            val stripped = if (lower.all { it.code < 128 }) lower else Normalizer.normalize(lower, Normalizer.Form.NFD).replace(MARKS, "")
             val sb = StringBuilder(stripped.length)
             for (ch in stripped) {
                 sb.append(
@@ -111,9 +129,9 @@ class CitySearch(private val cities: List<City>) {
                     },
                 )
             }
-            var result = sb.toString().replace(Regex("\\s+"), " ")
+            var result = sb.toString().replace(SPACES, " ")
             // "El Mansoura", "al-mansura" and "Mansoura" should all find the city.
-            result = result.replace(Regex("^((al|el)[ -]|ال)(?=\\S{3,})"), "")
+            result = result.replace(ARTICLE, "")
             return result
         }
 

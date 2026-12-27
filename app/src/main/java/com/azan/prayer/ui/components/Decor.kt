@@ -14,11 +14,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.StrokeCap
@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -37,7 +38,9 @@ import kotlin.math.sin
 /** A faint lattice of eight-pointed stars (khatam), drawn behind the hero header. */
 @Composable
 fun StarPattern(color: Color, modifier: Modifier = Modifier, cell: Dp = 64.dp) {
-    Canvas(modifier.clipToBounds()) {
+    // Its own cached layer: hundreds of strokes that would otherwise be redrawn with every
+    // keystroke, cursor blink or countdown tick elsewhere on the screen.
+    Canvas(modifier.graphicsLayer { clip = true; compositingStrategy = CompositingStrategy.Offscreen }) {
         val step = cell.toPx()
         val r = step * 0.36f
         val stroke = Stroke(width = 1.dp.toPx())

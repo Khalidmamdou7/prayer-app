@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -48,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -60,6 +62,7 @@ import com.azan.prayer.location.CityDatabase
 import com.azan.prayer.location.CitySearch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -98,6 +101,7 @@ fun LocationSection(settings: AppSettings, onChange: (AppSettings) -> Unit) {
 fun LocationPicker(settings: AppSettings, onChange: (AppSettings) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
     val cities by produceState<CitySearch?>(null) { value = CityDatabase.get(context) }
     var notice by remember { mutableStateOf<Notice?>(null) }
 
@@ -135,7 +139,8 @@ fun LocationPicker(settings: AppSettings, onChange: (AppSettings) -> Unit) {
                 is LocateResult.Found -> {
                     val loc = result.location
                     // Name the place from the offline city list; no internet needed.
-                    val city = cities?.nearest(loc.latitude, loc.longitude)
+                    val list = CityDatabase.get(context)
+                    val city = withContext(Dispatchers.Default) { list.nearest(loc.latitude, loc.longitude) }
                     if (city != null) {
                         applyCity(city, loc.latitude, loc.longitude)
                     } else {
@@ -171,6 +176,8 @@ fun LocationPicker(settings: AppSettings, onChange: (AppSettings) -> Unit) {
         CitySearchField(cities, onPick = ::applyCity)
         OutlinedButton(
             onClick = {
+                // Otherwise the keyboard closes and reopens around the permission dialog.
+                focusManager.clearFocus()
                 if (hasLocationPermission(context)) {
                     locate()
                 } else {
@@ -211,36 +218,43 @@ private data class LocationStrings(
 @Composable
 private fun CitySearchField(cities: CitySearch?, onPick: (City) -> Unit) {
     var query by remember { mutableStateOf("") }
-    var results by remember { mutableStateOf(emptyList<City>()) }
+    // Null until a search for the current text has finished, so "no cities" doesn't flash while typing.
+    var results by remember { mutableStateOf<List<City>?>(null) }
     LaunchedEffect(query, cities) {
         if (cities == null || query.isBlank()) {
-            results = emptyList()
+            results = null
             return@LaunchedEffect
         }
         delay(150) // debounce typing
-        results = withContext(Dispatchers.Default) { cities.search(query, limit = 8) }
+        results = withContext(Dispatchers.Default) { cities.search(query, limit = 8) { ensureActive() } }
     }
     OutlinedTextField(
         value = query,
         onValueChange = { query = it },
         label = { Text(stringResource(R.string.search_city)) },
         placeholder = { Text(stringResource(R.string.search_city_hint)) },
-        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+        leadingIcon = {
+            // Typing works right away; results appear once the city list has loaded.
+            if (cities == null && query.isNotBlank()) {
+                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            } else {
+                Icon(Icons.Default.Search, contentDescription = null)
+            }
+        },
         trailingIcon = {
             if (query.isNotEmpty()) {
                 IconButton(onClick = { query = "" }) { Icon(Icons.Default.Clear, contentDescription = null) }
             }
         },
         singleLine = true,
-        enabled = cities != null,
         shape = MaterialTheme.shapes.medium,
         modifier = Modifier.fillMaxWidth(),
     )
-    if (query.isNotBlank() && cities != null && results.isEmpty()) {
+    if (query.isNotBlank() && results?.isEmpty() == true) {
         Text(stringResource(R.string.no_cities), style = MaterialTheme.typography.bodySmall)
     }
     Column {
-        results.forEachIndexed { i, city ->
+        results.orEmpty().forEachIndexed { i, city ->
             if (i > 0) HorizontalDivider()
             Column(
                 Modifier

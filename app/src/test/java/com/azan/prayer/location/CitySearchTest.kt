@@ -46,6 +46,18 @@ class CitySearchTest {
     }
 
     @Test
+    fun ranksWordStartsAboveSubstrings() {
+        fun city(name: String) = City(name, name, "", "XX", "", 0.0, 0.0)
+        val list = CitySearch(listOf("Newyork", "New York", "York-Town", "York", "Ayork-York").map(::city))
+        assertEquals(listOf("York", "York-Town", "New York", "Ayork-York", "Newyork"), list.search("york").map { it.name })
+    }
+
+    @Test(expected = IllegalStateException::class)
+    fun searchCanBeAbandoned() {
+        search.search("cairo") { error("no longer wanted") }
+    }
+
+    @Test
     fun emptyQueryFindsNothing() {
         assertTrue(search.search("  ").isEmpty())
         assertTrue(search.search("qqqzzzxx").isEmpty())
