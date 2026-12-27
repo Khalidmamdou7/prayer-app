@@ -14,6 +14,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -61,7 +62,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -361,11 +364,7 @@ private fun Hero(state: HomeState, onOpenSettings: () -> Unit) {
                     style = MaterialTheme.typography.titleMedium,
                 )
             }
-            Text(
-                countdown(state.remaining, appLocale()),
-                color = hero.content,
-                style = MaterialTheme.typography.displayLarge.tabular(),
-            )
+            CountdownText(state.remaining, hero.content, Modifier.padding(end = 12.dp))
             Text(
                 stringResource(R.string.at_time, state.nextTime),
                 color = hero.muted,
@@ -404,6 +403,29 @@ private fun Hero(state: HomeState, onOpenSettings: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+/** The countdown on a single line, shrunk when the screen is narrow or the phone's font is large. */
+@Composable
+private fun CountdownText(remaining: Duration, color: Color, modifier: Modifier = Modifier) {
+    val locale = appLocale()
+    val style = MaterialTheme.typography.displayLarge.tabular()
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val available = constraints.maxWidth
+        // Sized for the widest digit, so the text doesn't change size as it ticks.
+        val fitted = remember(measurer, style, locale, available) {
+            fun fits(size: TextStyle) = (0..9).all { digit ->
+                val sample = String.format(locale, "%d", digit).let { "$it$it:$it$it:$it$it" }
+                measurer.measure(sample, size, softWrap = false, maxLines = 1).size.width <= available
+            }
+            generateSequence(1f) { it - 0.05f }
+                .takeWhile { it > 0.3f }
+                .map { style.copy(fontSize = style.fontSize * it, lineHeight = style.lineHeight * it) }
+                .let { sizes -> sizes.firstOrNull(::fits) ?: sizes.last() }
+        }
+        Text(countdown(remaining, locale), color = color, style = fitted, maxLines = 1, softWrap = false)
     }
 }
 
